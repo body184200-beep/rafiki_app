@@ -53,4 +53,20 @@ post_install do |installer|
       end
     end
   end
+
+  # Dynamic pods call UserDefaults and do not ship a privacy manifest.
+  # Apple rejects the upload when that declaration is missing from the framework.
+  privacy_manifest = File.expand_path('Privacy/PrivacyInfo.xcprivacy', __dir__)
+  privacy_targets = %w[flutter_foreground_task IosAwnCore awesome_notifications]
+  if File.exist?(privacy_manifest)
+    installer.pods_project.targets.each do |target|
+      next unless privacy_targets.include?(target.name)
+      phase = target.resources_build_phase
+      next if phase.nil?
+      already = phase.files.any? { |bf| File.basename(bf.file_ref&.path.to_s) == 'PrivacyInfo.xcprivacy' }
+      next if already
+      file_ref = installer.pods_project.new_file(privacy_manifest)
+      phase.add_file_reference(file_ref)
+    end
+  end
 end

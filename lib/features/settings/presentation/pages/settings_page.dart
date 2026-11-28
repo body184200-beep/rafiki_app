@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:rafiki_app/features/prayer/data/services/prayer_streak_engine.dart';
+import 'package:rafiki_app/features/settings/presentation/pages/privacy_policy_page.dart';
 
 class Setting extends StatefulWidget {
   const Setting({super.key});
@@ -872,6 +873,26 @@ class _SettingState extends State<Setting> {
           subtitle: _avatarBase64 != null ? 'تم تعيين صورة شخصية (انقر للتغيير)' : 'انقر لتعيين صورة شخصية',
           trailing: Icon(Icons.chevron_left_rounded, color: chevronColor),
           onTap: _showAvatarOptionsSheet,
+        ),
+
+        const SizedBox(height: 10),
+
+        _settingsTile(
+          tileBg: tileBg,
+          tileBorder: tileBorder,
+          titleColor: titleColor,
+          subtitleColor: subtitleColor,
+          iconBoxBg: iconBoxBg,
+          iconBoxColor: iconBoxColor,
+          icon: Icons.privacy_tip_outlined,
+          title: 'سياسة الخصوصية',
+          subtitle: 'ما الذي يُحفظ على جهازك',
+          trailing: Icon(Icons.chevron_left_rounded, color: chevronColor),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
+            );
+          },
         ),
       ],
     );
