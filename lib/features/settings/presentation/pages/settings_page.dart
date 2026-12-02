@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:rafiki_app/features/prayer/data/services/prayer_streak_engine.dart';
 
@@ -424,8 +425,13 @@ class _SettingState extends State<Setting> {
         final avatarLetterColor = isLight ? const Color(0xFFF6E0A4) : const Color(0xFF3CD2A2);
         final cameraBadgeBg = isLight ? const Color(0xFF00796B) : const Color(0xFF3CD2A2);
 
-        return Scaffold(
-          backgroundColor: bgColor,
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.overlayStyle(
+            isDark: !isLight,
+            navigationBarColor: bgColor,
+          ),
+          child: Scaffold(
+            backgroundColor: bgColor,
           body: SafeArea(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -627,6 +633,7 @@ class _SettingState extends State<Setting> {
               ),
             ),
           ),
+        ),
         );
       },
     );

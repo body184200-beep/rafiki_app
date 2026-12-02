@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -101,8 +102,13 @@ class _AnbiaaState extends State<Anbiaa> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: ThemeProvider.instance,
-      builder: (context, _) => Scaffold(
-      backgroundColor: kInk,
+      builder: (context, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(
+          isDark: !_l,
+          navigationBarColor: kInk,
+        ),
+        child: Scaffold(
+          backgroundColor: kInk,
       body: SafeArea(
         child: FadeTransition(
           opacity: _headerFade,
@@ -164,6 +170,7 @@ class _AnbiaaState extends State<Anbiaa> with TickerProviderStateMixin {
           ),
         ),
       ),
+    ),
     ),
     );
   }

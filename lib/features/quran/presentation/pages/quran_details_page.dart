@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rafiki_app/features/quran/data/datasources/quran_local_data_source.dart';
 import 'package:rafiki_app/features/quran/data/datasources/juz_data.dart';
@@ -965,20 +966,28 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
   // ═══════════════════════════════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
+    final overlayStyle = AppTheme.overlayStyle(
+      isDark: _theme.isDark,
+      navigationBarColor: _theme.bg,
+    );
+
     if (_isLoading) {
-      return Scaffold(
-        backgroundColor: _theme.bg,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: _theme.primary, strokeWidth: 2.5),
-              const SizedBox(height: 16),
-              Text(
-                'جارٍ فتح المصحف الشريف...',
-                style: TextStyle(color: _theme.primary, fontSize: 14, fontWeight: FontWeight.w600),
-              ),
-            ],
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: Scaffold(
+          backgroundColor: _theme.bg,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: _theme.primary, strokeWidth: 2.5),
+                const SizedBox(height: 16),
+                Text(
+                  'جارٍ فتح المصحف الشريف...',
+                  style: TextStyle(color: _theme.primary, fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -989,18 +998,14 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: _theme.isDark ? Brightness.light : Brightness.dark,
-          systemNavigationBarColor: _theme.bg,
-          systemNavigationBarIconBrightness: _theme.isDark ? Brightness.light : Brightness.dark,
-        ),
+        value: overlayStyle,
         child: Scaffold(
           backgroundColor: _theme.bg,
           appBar: _showControls
               ? AppBar(
                   backgroundColor: _theme.bg,
                   elevation: 0,
+                  systemOverlayStyle: overlayStyle,
                   iconTheme: IconThemeData(color: _theme.primary),
                   title: Text(
                     _currentPage != null ? 'سُورَةُ ${_currentPage!.primarySurahName}' : 'المصحف الشريف',

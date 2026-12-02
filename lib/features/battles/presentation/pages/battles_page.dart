@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -57,46 +58,55 @@ class BattlesPageState extends State<BattlesPage> with TickerProviderStateMixin 
   Widget build(BuildContext context) {
     final activeList = _selectedTab == 0 ? battlesList : sarayaList;
 
-    return Scaffold(
-      backgroundColor: _C.bg,
-      body: Stack(
-        children: [
-          const _Background(),
-          SafeArea(
-            bottom: false,
-            child: NestedScrollView(
-              headerSliverBuilder: (context, innerBoxIsScrolled) {
-                return [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: _buildHeader(),
+    return ListenableBuilder(
+      listenable: ThemeProvider.instance,
+      builder: (context, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(
+          isDark: !_C._l,
+          navigationBarColor: _C.bg,
+        ),
+        child: Scaffold(
+        backgroundColor: _C.bg,
+        body: Stack(
+          children: [
+            const _Background(),
+            SafeArea(
+              bottom: false,
+              child: NestedScrollView(
+                headerSliverBuilder: (context, innerBoxIsScrolled) {
+                  return [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: _buildHeader(),
+                      ),
                     ),
-                  ),
-                  SliverPersistentHeader(
-                    pinned: true,
-                    delegate: PinnedHeader(
-                      height: 66,
-                      background: _C.bg,
-                      child: _buildSegmentedControl(),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: PinnedHeader(
+                        height: 66,
+                        background: _C.bg,
+                        child: _buildSegmentedControl(),
+                      ),
                     ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildSubheader(activeList.length),
-                        SizedBox(height: 4),
-                      ],
+                    SliverToBoxAdapter(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildSubheader(activeList.length),
+                          SizedBox(height: 4),
+                        ],
+                      ),
                     ),
-                  ),
-                ];
-              },
-              body: _buildGrid(activeList),
+                  ];
+                },
+                body: _buildGrid(activeList),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    ),
     );
   }
 

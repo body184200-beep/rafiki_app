@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -180,6 +181,10 @@ class _AdeiaPageState extends State<AdeiaPage> {
       backgroundColor: _kBg,
       elevation: 0,
       centerTitle: true,
+      systemOverlayStyle: AppTheme.overlayStyle(
+        isDark: true,
+        navigationBarColor: _kBg,
+      ),
       leading: IconButton(
         icon: Icon(Icons.arrow_back_ios_new_rounded,
             color: _kGoldLight, size: 18),

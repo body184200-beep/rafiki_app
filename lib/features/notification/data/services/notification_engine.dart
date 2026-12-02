@@ -15,6 +15,7 @@ import 'package:rafiki_app/features/prayer/data/services/prayer_engine.dart';
 import 'package:rafiki_app/core/constants/app_constants.dart';
 import 'package:rafiki_app/core/services/media_notification_service.dart';
 
+@pragma('vm:entry-point')
 class NotificationEngine {
   static final NotificationEngine instance = NotificationEngine._internal();
   NotificationEngine._internal();

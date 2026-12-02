@@ -21,6 +21,24 @@ abstract final class AppTheme {
     systemNavigationBarIconBrightness: Brightness.light,
   );
 
+  /// Returns a platform-consistent [SystemUiOverlayStyle] for both Android and
+  /// iOS (`statusBarBrightness` controls iOS icon contrast; `statusBarIconBrightness`
+  /// controls Android).
+  static SystemUiOverlayStyle overlayStyle({
+    required bool isDark,
+    Color? navigationBarColor,
+  }) {
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor:
+          navigationBarColor ?? (isDark ? AppColors.bg : const Color(0xFFF8F6F0)),
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+  }
+
   static ThemeData get dark {
     const scheme = ColorScheme.dark(
       primary: AppColors.accent,

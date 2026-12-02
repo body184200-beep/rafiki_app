@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,6 +65,10 @@ class _HadithDetailsPageState extends State<HadithDetailsPage> {
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
+        systemOverlayStyle: AppTheme.overlayStyle(
+          isDark: true,
+          navigationBarColor: _kBg,
+        ),
         backgroundColor: _kBg,
         title: Text(
           'حديث رقم ${h.number}',

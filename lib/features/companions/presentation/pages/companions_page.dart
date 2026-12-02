@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -74,41 +75,50 @@ class _CompanionsPageState extends State<CompanionsPage> with SingleTickerProvid
         ? activeList
         : activeList.where((s) => s.categories.contains(_selectedCategory)).toList();
 
-    return Scaffold(
-      backgroundColor: _C.bg,
-      body: Stack(
-        children: [
-          const _Background(),
-          SafeArea(
-            bottom: false,
-            child: NestedScrollView(
-              headerSliverBuilder: (context, innerBoxIsScrolled) {
-                return [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: _buildHeader(),
-                    ),
-                  ),
-                  SliverPersistentHeader(
-                    pinned: true,
-                    delegate: PinnedHeader(
-                      height: 66,
-                      background: _C.bg,
-                      child: _buildSegmentedControl(),
-                    ),
-                  ),
-                  if (_selectedTab == 0)
+    return ListenableBuilder(
+      listenable: ThemeProvider.instance,
+      builder: (context, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(
+          isDark: !_C._l,
+          navigationBarColor: _C.bg,
+        ),
+        child: Scaffold(
+        backgroundColor: _C.bg,
+        body: Stack(
+          children: [
+            const _Background(),
+            SafeArea(
+              bottom: false,
+              child: NestedScrollView(
+                headerSliverBuilder: (context, innerBoxIsScrolled) {
+                  return [
                     SliverToBoxAdapter(
-                      child: _buildCategoryRow(),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: _buildHeader(),
+                      ),
                     ),
-                ];
-              },
-              body: _buildGrid(filteredList),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: PinnedHeader(
+                        height: 66,
+                        background: _C.bg,
+                        child: _buildSegmentedControl(),
+                      ),
+                    ),
+                    if (_selectedTab == 0)
+                      SliverToBoxAdapter(
+                        child: _buildCategoryRow(),
+                      ),
+                  ];
+                },
+                body: _buildGrid(filteredList),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    ),
     );
   }
 

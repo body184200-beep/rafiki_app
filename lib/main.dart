@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rafiki_app/features/main/presentation/pages/start_page.dart';
 import 'package:rafiki_app/core/di/service_locator.dart';
@@ -20,6 +21,12 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   final localeProvider = LocaleProvider()..initFromPrefs(prefs);
   await ThemeProvider.instance.initFromPrefs(prefs);
+  SystemChrome.setSystemUIOverlayStyle(
+    AppTheme.overlayStyle(
+      isDark: true,
+      navigationBarColor: const Color(0xFF070E1B),
+    ),
+  );
 
   runApp(
     MultiProvider(
@@ -124,12 +131,18 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF070E1B), // Dark midnight blue matching the splash screen
-      body: SizedBox.expand(
-        child: Image.asset(
-          'assets/rafiki.png',
-          fit: BoxFit.cover,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlayStyle(
+        isDark: true,
+        navigationBarColor: const Color(0xFF070E1B),
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFF070E1B), // Dark midnight blue matching the splash screen
+        body: SizedBox.expand(
+          child: Image.asset(
+            'assets/rafiki.png',
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );

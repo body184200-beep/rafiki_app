@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -72,10 +73,17 @@ class _RecitersPageState extends State<RecitersPage> {
         final isLight = ThemeProvider.instance.isLight;
         final list = _filteredReciters;
 
+        final bg = isLight ? const Color(0xFFF8F6F0) : const Color(0xFF080C16);
+
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: Scaffold(
-            backgroundColor: isLight ? const Color(0xFFF8F6F0) : const Color(0xFF080C16),
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.overlayStyle(
+              isDark: !isLight,
+              navigationBarColor: bg,
+            ),
+            child: Scaffold(
+              backgroundColor: bg,
         body: SafeArea(
           child: Column(
             children: [
@@ -110,6 +118,7 @@ class _RecitersPageState extends State<RecitersPage> {
             ],
           ),
         ),
+      ),
       ),
     );
       },

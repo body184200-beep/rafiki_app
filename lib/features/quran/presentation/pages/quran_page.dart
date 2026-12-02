@@ -1,3 +1,4 @@
+import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -682,11 +683,9 @@ class _MushafPageState extends State<MushafPage>
       builder: (context, _) => Directionality(
       textDirection: TextDirection.rtl,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
-          statusBarColor:            Colors.transparent,
-          statusBarIconBrightness:   Brightness.light,
-          systemNavigationBarColor:  Color(0xff070B10),
-          systemNavigationBarIconBrightness: Brightness.light,
+        value: AppTheme.overlayStyle(
+          isDark: !_l,
+          navigationBarColor: _bg,
         ),
         child: Scaffold(
           backgroundColor: _bg,
