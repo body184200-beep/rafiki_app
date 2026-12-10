@@ -73,6 +73,7 @@ class _DeedsScreenState extends State<DeedsScreen>
   final List<Spark> _sparks = [];
   Timer? _sparkTimer;
   int _displayedCount = 0;
+  Offset? _lastTapOrigin;
   final Random _rng = Random();
 
   // ── Default Authentic Adhkar ───────────────────────────────────────────────
@@ -419,6 +420,12 @@ class _DeedsScreenState extends State<DeedsScreen>
     );
   }
 
+  void _toggleFullScreenMode() {
+    if (_hapticMode != 0) HapticFeedback.selectionClick();
+    setState(() => _fullScreenTap = !_fullScreenTap);
+    _saveState();
+  }
+
   void _openDhikrSheet() {
     showModalBottomSheet(
       context: context,
@@ -496,8 +503,9 @@ class _DeedsScreenState extends State<DeedsScreen>
   // ── Build Screen ───────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final isLight = ThemeProvider.instance.isLight;
     return Scaffold(
-      backgroundColor: ThemeProvider.instance.isLight ? const Color(0xFFF8F6F0) : const Color(0xff060D12),
+      backgroundColor: isLight ? const Color(0xFFF8F6F0) : const Color(0xff060D12),
       body: Stack(
         children: [
           // Background ambient glows matching theme
@@ -512,52 +520,111 @@ class _DeedsScreenState extends State<DeedsScreen>
             child: GlowBlob(color: _theme.accent.withValues(alpha: 0.10), size: 360),
           ),
 
-          // Main Tap detector (if full screen tap is enabled)
-          if (_fullScreenTap)
+          if (_fullScreenTap) ...[
+            // Full-page tap surface covering the entire screen edge-to-edge
             Positioned.fill(
               child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) => _lastTapOrigin = details.localPosition,
                 onTap: _tap,
-              ),
-            ),
-
-          SafeArea(
-            child: FadeTransition(
-              opacity: _pageAnim,
-              child: Column(
-                children: [
-                  _buildTopHeader(),
-                  SizedBox(height: 4),
-                  _buildDhikrCarousel(),
-                  SizedBox(height: 12),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                      child: Column(
-                        children: [
-                          _buildActiveDhikrCard(),
-                          SizedBox(height: 24),
-                          _buildInteractiveMisbaha(),
-                          SizedBox(height: 22),
-                          _buildTargetPill(),
-                          SizedBox(height: 20),
-                          _buildActionButtons(),
-                          SizedBox(height: 24),
-                          _buildRecordToggle(),
-                          if (_showRecord) ...[
-                            SizedBox(height: 16),
-                            _buildRecordList(),
-                          ],
-                          SizedBox(height: 16),
-                        ],
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: Alignment.center,
+                            radius: 1.15,
+                            colors: [
+                              _theme.primary.withValues(alpha: isLight ? 0.12 : 0.16),
+                              _theme.primary.withValues(alpha: isLight ? 0.03 : 0.04),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([_rippleAnim, _burstAnim]),
+                          builder: (_, __) => CustomPaint(
+                            painter: FullPageRipplePainter(
+                              progress: _rippleAnim.value,
+                              burst: _burstAnim.value,
+                              primary: _theme.primary,
+                              gold: _theme.accentLight,
+                              origin: _lastTapOrigin,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([_rippleAnim, _burstAnim]),
+                          builder: (_, __) => CustomPaint(
+                            painter: SparkPainter(
+                              _sparks,
+                              _rippleAnim.value,
+                              _burstAnim.value,
+                              jade: _theme.primaryLight,
+                              gold: _theme.accentLight,
+                              origin: _lastTapOrigin,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+            SafeArea(
+              child: FadeTransition(
+                opacity: _pageAnim,
+                child: _buildFullPageOverlay(),
+              ),
+            ),
+          ] else
+            SafeArea(
+              child: FadeTransition(
+                opacity: _pageAnim,
+                child: Column(
+                  children: [
+                    _buildTopHeader(),
+                    SizedBox(height: 4),
+                    _buildDhikrCarousel(),
+                    SizedBox(height: 12),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        child: Column(
+                          children: [
+                            _buildActiveDhikrCard(),
+                            SizedBox(height: 24),
+                            _buildInteractiveMisbaha(),
+                            SizedBox(height: 22),
+                            _buildTargetPill(),
+                            SizedBox(height: 20),
+                            _buildActionButtons(),
+                            SizedBox(height: 24),
+                            _buildRecordToggle(),
+                            if (_showRecord) ...[
+                              SizedBox(height: 16),
+                              _buildRecordList(),
+                            ],
+                            SizedBox(height: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -650,37 +717,367 @@ class _DeedsScreenState extends State<DeedsScreen>
             ],
           ),
           SizedBox(height: 10),
-          // Total Hasanat Badge Strip
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: _theme.primary.withValues(alpha: 0.10),
-              border: Border.all(color: _theme.primary.withValues(alpha: 0.20)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.stars_rounded, color: _theme.accentLight, size: 18),
-                    SizedBox(width: 6),
-                    Text(
-                      "إجمالي التسبيحات",
-                      style: TextStyle(color: DeedsColors.textSub, fontSize: 12),
-                    ),
-                  ],
-                ),
-                Text(
-                  "$_totalHasanat",
-                  style: TextStyle(
-                    color: _theme.accentLight,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+          // Total Hasanat Badge Strip + Mode Toggle ("تبديل")
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: _theme.primary.withValues(alpha: 0.10),
+                    border: Border.all(color: _theme.primary.withValues(alpha: 0.20)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.stars_rounded, color: _theme.accentLight, size: 18),
+                          SizedBox(width: 6),
+                          Text(
+                            "إجمالي التسبيحات",
+                            style: TextStyle(color: DeedsColors.textSub, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        "$_totalHasanat",
+                        style: TextStyle(
+                          color: _theme.accentLight,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
+              SizedBox(width: 8),
+              _buildModeToggleBtn(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeToggleBtn() {
+    final isLight = ThemeProvider.instance.isLight;
+    final active = _fullScreenTap;
+    final accentTone = isLight
+        ? (_theme.id == 'pearl' ? _theme.primaryDark : _theme.primary)
+        : _theme.primaryLight;
+    final fg = active ? accentTone : DeedsColors.textMain;
+    final bg = active
+        ? _theme.primary.withValues(alpha: isLight ? 0.16 : 0.22)
+        : (isLight
+            ? Colors.black.withValues(alpha: 0.04)
+            : Colors.white.withValues(alpha: 0.06));
+    final border = active
+        ? accentTone
+        : (isLight
+            ? Colors.black.withValues(alpha: 0.12)
+            : Colors.white.withValues(alpha: 0.14));
+
+    return Tooltip(
+      message: active
+          ? "تبديل إلى وضع السبحة الدائرية"
+          : "تبديل إلى وضع الصفحة الكاملة",
+      child: GestureDetector(
+        onTap: _toggleFullScreenMode,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: bg,
+            border: Border.all(color: border, width: active ? 1.4 : 1.0),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.swap_horiz_rounded,
+                color: fg,
+                size: 18,
+              ),
+              SizedBox(width: 5),
+              Text(
+                "تبديل",
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Full-Page Tap Misbaha Overlay ──────────────────────────────────────────
+  Widget _buildFullPageOverlay() {
+    final isLight = ThemeProvider.instance.isLight;
+    final remaining = _hasTarget
+        ? (_current.target - _current.count).clamp(0, _current.target)
+        : null;
+    final isGoalReached = _hasTarget && _current.count >= _current.target;
+    final accentTone = isLight
+        ? (_theme.id == 'pearl' ? _theme.primaryDark : _theme.primary)
+        : _theme.primaryLight;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+      child: Column(
+        children: [
+          // Minimal top bar: Mode toggle ("تبديل"), Dhikr picker, Color picker
+          Row(
+            children: [
+              _buildModeToggleBtn(),
+              SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: _openDhikrSheet,
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: isLight
+                          ? Colors.black.withValues(alpha: 0.04)
+                          : Colors.white.withValues(alpha: 0.06),
+                      border: Border.all(
+                        color: isLight
+                            ? Colors.black.withValues(alpha: 0.12)
+                            : Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _current.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: DeedsColors.textMain,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.unfold_more_rounded,
+                          color: DeedsColors.textSub,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: 8),
+              GlassIconBtn(
+                icon: Icons.palette_outlined,
+                color: accentTone,
+                tooltip: "خامة المسبحة (${_theme.name})",
+                onTap: _openThemeSheet,
+              ),
+            ],
+          ),
+
+          // Open, borderless full-page center (passes all taps through to page)
+          Expanded(
+            child: IgnorePointer(
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: Text(
+                            _current.text,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: DeedsColors.textMain,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 18),
+                        ScaleTransition(
+                          scale: _scaleAnim,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              CustomPaint(
+                                size: const Size(210, 210),
+                                painter: IslamicStarPainter(
+                                  color: _theme.primaryLight
+                                      .withValues(alpha: isLight ? 0.14 : 0.09),
+                                  radius: 82,
+                                ),
+                              ),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_hasTarget && _current.cycle > 0)
+                                    Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        color:
+                                            _theme.accent.withValues(alpha: 0.2),
+                                      ),
+                                      child: Text(
+                                        "الدورة ${_current.cycle + 1}",
+                                        style: TextStyle(
+                                          color: isLight
+                                              ? _theme.accent
+                                              : _theme.accentLight,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 140),
+                                    transitionBuilder: (child, anim) =>
+                                        SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0, 0.25),
+                                        end: Offset.zero,
+                                      ).animate(anim),
+                                      child: FadeTransition(
+                                        opacity: anim,
+                                        child: child,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      "$_displayedCount",
+                                      key: ValueKey(_displayedCount),
+                                      style: TextStyle(
+                                        fontSize: 88,
+                                        fontWeight: FontWeight.w900,
+                                        color: isLight
+                                            ? DeedsColors.textMain
+                                            : Colors.white,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(height: 14),
+                        if (_hasTarget) ...[
+                          SizedBox(
+                            width: 220,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: _progressPct,
+                                minHeight: 6,
+                                backgroundColor:
+                                    _theme.primary.withValues(alpha: 0.16),
+                                valueColor: AlwaysStoppedAnimation(
+                                  isGoalReached
+                                      ? _theme.accentLight
+                                      : _theme.primaryLight,
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 10),
+                        ],
+                        Text(
+                          _hasTarget
+                              ? (remaining! <= 0
+                                  ? "✓ تم الهدف (${_current.target})"
+                                  : "متبقي $remaining من ${_current.target}")
+                              : "تسبيح مفتوح • سبّح لله",
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            color: isGoalReached
+                                ? (isLight ? _theme.accent : _theme.accentLight)
+                                : accentTone,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: 10),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.touch_app_rounded,
+                              size: 16,
+                              color: DeedsColors.textSub,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              "اضغط في أي مكان بالصفحة للتسبيح",
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: DeedsColors.textSub,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
+          ),
+
+          // Compact bottom controls
+          Row(
+            children: [
+              Expanded(
+                child: ActionBtn(
+                  label: "تراجع -١",
+                  icon: Icons.undo_rounded,
+                  color: isLight ? _theme.accent : _theme.accentLight,
+                  onTap: _undo,
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: ActionBtn(
+                  label: "تصفير",
+                  icon: Icons.refresh_rounded,
+                  color: DeedsColors.red,
+                  onTap: _resetCurrent,
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: ActionBtn(
+                  label: _hasTarget ? "الهدف: ${_current.target}" : "مفتوح ∞",
+                  icon: Icons.flag_outlined,
+                  color: accentTone,
+                  onTap: _openTargetEdit,
+                ),
+              ),
+            ],
           ),
         ],
       ),

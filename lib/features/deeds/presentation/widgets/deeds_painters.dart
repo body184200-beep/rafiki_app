@@ -346,6 +346,7 @@ class SparkPainter extends CustomPainter {
   final double burstProg;
   final Color jade;
   final Color gold;
+  final Offset? origin;
 
   SparkPainter(
     this.sparks,
@@ -353,11 +354,12 @@ class SparkPainter extends CustomPainter {
     this.burstProg, {
     required this.jade,
     required this.gold,
+    this.origin,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
+    final center = origin ?? Offset(size.width / 2, size.height / 2);
     for (final s in sparks) {
       final prog = s.isGold ? burstProg : tapProg;
       if (prog <= 0) continue;
@@ -378,5 +380,80 @@ class SparkPainter extends CustomPainter {
   bool shouldRepaint(SparkPainter old) =>
       old.tapProg != tapProg ||
       old.burstProg != burstProg ||
-      old.sparks.length != sparks.length;
+      old.sparks.length != sparks.length ||
+      old.origin != origin;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  FullPageRipplePainter – Tap Ripples Expanding From Tap Point
+// ─────────────────────────────────────────────────────────────────────────────
+class FullPageRipplePainter extends CustomPainter {
+  final double progress;
+  final double burst;
+  final Color primary;
+  final Color gold;
+  final Offset? origin;
+
+  FullPageRipplePainter({
+    required this.progress,
+    required this.burst,
+    required this.primary,
+    required this.gold,
+    this.origin,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = origin ?? Offset(size.width / 2, size.height / 2);
+
+    if (progress > 0) {
+      final r1 = 16.0 + progress * 150.0;
+      canvas.drawCircle(
+        center,
+        r1,
+        Paint()
+          ..color = primary.withValues(alpha: (1 - progress) * 0.42)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4 * (1 - progress),
+      );
+
+      if (progress > 0.12) {
+        final p2 = (progress - 0.12) / 0.88;
+        final r2 = 10.0 + p2 * 105.0;
+        canvas.drawCircle(
+          center,
+          r2,
+          Paint()
+            ..color = primary.withValues(alpha: (1 - p2) * 0.24)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5 * (1 - p2),
+        );
+      }
+    }
+
+    if (burst > 0) {
+      final screenCenter = Offset(size.width / 2, size.height / 2);
+      for (int i = 0; i < 3; i++) {
+        final delay = i * 0.15;
+        final p = (burst - delay).clamp(0.0, 1.0);
+        if (p <= 0) continue;
+        final r = 40.0 + p * (160.0 + i * 40.0);
+        canvas.drawCircle(
+          screenCenter,
+          r,
+          Paint()
+            ..color = gold.withValues(alpha: (1 - p) * 0.48)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (2.8 - i * 0.5) * (1 - p),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(FullPageRipplePainter old) =>
+      old.progress != progress ||
+      old.burst != burst ||
+      old.primary != primary ||
+      old.origin != origin;
 }
