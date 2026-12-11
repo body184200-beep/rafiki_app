@@ -1,18 +1,49 @@
-import 'package:rafiki_app/core/theme/app_theme.dart';
-import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'dart:convert';
-import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:rafiki_app/features/quran/presentation/pages/quran_details_page.dart';
+
 import 'package:rafiki_app/core/di/service_locator.dart';
-import 'package:rafiki_app/features/quran/domain/repositories/quran_repository.dart' as quran;
-import 'package:rafiki_app/features/quran/data/datasources/juz_data.dart';
-import 'package:rafiki_app/features/quran/presentation/widgets/quran_audio_view.dart';
+import 'package:rafiki_app/core/theme/app_theme.dart';
+import 'package:rafiki_app/core/theme/theme_provider.dart';
+import 'package:rafiki_app/features/quran/domain/repositories/quran_repository.dart'
+as quran;
+import 'package:rafiki_app/features/quran/presentation/pages/quran_details_page.dart';
 import 'package:rafiki_app/features/quran/presentation/widgets/quran_audio_player_bar.dart';
+import 'package:rafiki_app/features/quran/presentation/widgets/quran_audio_view.dart';
+
+// ── Arabic text normalization (for search) ──────────────────────────────
+
+/// يوحّد النص العربي قبل المقارنة: يشيل التشكيل والتطويل، ويوحّد الهمزات
+/// والتاء المربوطة والألف المقصورة، ويحوّل الأرقام العربية لإنجليزية.
+String normalizeArabic(String input) {
+  var s = input;
+
+  // الأرقام العربية/الهندية -> إنجليزية
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < arabicDigits.length; i++) {
+    s = s.replaceAll(arabicDigits[i], i.toString());
+  }
+
+  // التشكيل + التطويل + علامات المصحف
+  s = s.replaceAll(
+    RegExp(r'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]'),
+    '',
+  );
+
+  // توحيد الحروف المتشابهة
+  s = s
+      .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+      .replaceAll('ة', 'ه')
+      .replaceAll('ى', 'ي')
+      .replaceAll('ؤ', 'و')
+      .replaceAll('ئ', 'ي');
+
+  return s.toLowerCase().trim();
+}
+
+final RegExp _surahPrefix = RegExp(r'^سوره\s*');
 
 class MushafPage extends StatefulWidget {
   const MushafPage({super.key});
@@ -21,8 +52,7 @@ class MushafPage extends StatefulWidget {
   State<MushafPage> createState() => _MushafPageState();
 }
 
-class _MushafPageState extends State<MushafPage>
-    with SingleTickerProviderStateMixin {
+class _MushafPageState extends State<MushafPage> {
   final quran.QuranRepository _quranRepository = sl<quran.QuranRepository>();
 
   // ── Palette ───────────────────────────────────────────────────────────
@@ -33,7 +63,6 @@ class _MushafPageState extends State<MushafPage>
   static Color get _surfaceAlt => _l ? const Color(0xFFF3F4F6) : const Color(0xff131A28);
   static Color get _high       => _l ? const Color(0xFFE5E7EB) : const Color(0xff192035);
   static Color get _border     => _l ? const Color(0xFFE5E7EB) : const Color(0xff1C2540);
-  static Color get _borderSoft => _l ? const Color(0xFFF3F4F6) : const Color(0xff141C2E);
   static Color get _accent     => _l ? const Color(0xFF0F4A39) : const Color(0xff5DD3A8);
   static Color get _accentDim  => _l ? const Color(0xFF1D5A46) : const Color(0xff1F9E72);
   static Color get _gold       => _l ? const Color(0xFF8D5B18) : const Color(0xffD4A853);
@@ -50,27 +79,23 @@ class _MushafPageState extends State<MushafPage>
   bool   _hasError    = false;
   String _searchQuery = '';
   int    _filterIndex = 0; // 0: الكل, 1: مكية, 2: مدنية
-  int    _mainTab     = 0; // 0: السور, 1: الأجزاء
+  int    _mainTab     = 0; // 0: المصحف, 1: المصحف الصوتي
   int?   _lastReadSurah;
   Map<String, dynamic>? _savedBookmark;
 
   // ── Controllers ───────────────────────────────────────────────────────
-  final TextEditingController _searchCtrl   = TextEditingController();
-  final ScrollController       _scrollCtrl  = ScrollController();
-  late final AnimationController _listAnim;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController      _scrollCtrl = ScrollController();
   bool _showScrollTop = false;
 
-  static const List<String> _filterLabels  = ['الكل', 'مكية', 'مدنية'];
+  static const List<String> _filterLabels = ['الكل', 'مكية', 'مدنية'];
   static List<Color> get _filterColors => [_accent, _meccanClr, _medinanClr];
 
   @override
   void initState() {
     super.initState();
-    _listAnim = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    );
     _scrollCtrl.addListener(() {
+      if (!_scrollCtrl.hasClients) return;
       final show = _scrollCtrl.offset > 300;
       if (show != _showScrollTop) setState(() => _showScrollTop = show);
     });
@@ -81,60 +106,75 @@ class _MushafPageState extends State<MushafPage>
   void dispose() {
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
-    _listAnim.dispose();
     super.dispose();
   }
 
   // ── Data ──────────────────────────────────────────────────────────────
 
+  Map<String, dynamic>? _parseBookmark(String? raw) {
+    if (raw == null) return null;
+    try {
+      final parsed = jsonDecode(raw) as Map<String, dynamic>;
+      if (parsed['surahNumber'] is int &&
+          parsed['surahName'] is String &&
+          parsed['pageIndex'] is int) {
+        return parsed;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _fetchQuran() async {
-    setState(() { _isLoading = true; _hasError = false; });
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
 
     try {
       final list = await _quranRepository.getSurahs();
       final prefs = await SharedPreferences.getInstance();
       final lastRead = prefs.getInt('quran_last_read_surah');
-
-      Map<String, dynamic>? bookmark;
-      try {
-        final raw = prefs.getString('mushaf_global_bookmark');
-        if (raw != null) {
-          final parsed = jsonDecode(raw) as Map<String, dynamic>;
-          if (parsed['surahNumber'] is int &&
-              parsed['surahName'] is String &&
-              parsed['pageIndex'] is int) {
-            bookmark = parsed;
-          }
-        }
-      } catch (_) {}
+      final bookmark = _parseBookmark(prefs.getString('mushaf_global_bookmark'));
 
       if (!mounted) return;
       if (list.isNotEmpty) {
         setState(() {
-          _surahs         = list;
-          _filteredSurahs = list;
-          _lastReadSurah  = lastRead;
-          _savedBookmark  = bookmark;
-          _isLoading      = false;
+          _surahs = list;
+          _lastReadSurah = lastRead;
+          _savedBookmark = bookmark;
+          _isLoading = false;
         });
-        _listAnim.forward();
+        _applyFilters();
       } else {
-        setState(() { _isLoading = false; _hasError = true; });
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
       }
     } catch (_) {
       if (!mounted) return;
-      setState(() { _isLoading = false; _hasError = true; });
+      setState(() {
+        _isLoading = false;
+        _hasError = true;
+      });
     }
   }
 
   void _applyFilters() {
-    final q = _searchQuery.toLowerCase();
+    final q = normalizeArabic(_searchQuery).replaceFirst(_surahPrefix, '');
+
     setState(() {
       _filteredSurahs = _surahs.where((s) {
-        final nameMatch = (s['name'] as String).contains(_searchQuery);
-        final engMatch  = (s['englishName'] as String).toLowerCase().contains(q);
-        final numMatch  = (s['number'] as int).toString() == _searchQuery;
-        if (!nameMatch && !engMatch && !numMatch) return false;
+        final name = normalizeArabic(s['name'] as String)
+            .replaceFirst(_surahPrefix, '');
+        final eng = normalizeArabic(s['englishName'] as String);
+        final number = (s['number'] as int).toString();
+
+        final matches = q.isEmpty ||
+            name.contains(q) ||
+            eng.contains(q) ||
+            number == q;
+        if (!matches) return false;
 
         if (_filterIndex == 0) return true;
         final type = (s['revelationType'] as String).toLowerCase();
@@ -152,11 +192,20 @@ class _MushafPageState extends State<MushafPage>
 
   void _onFilterTap(int i) {
     HapticFeedback.selectionClick();
-    setState(() => _filterIndex = i);
+    _filterIndex = i;
     _applyFilters();
   }
 
-  void _openSurah(Map<String, dynamic> surah, {int? initialPage}) async {
+  void _onTabChange(int tab) {
+    if (_mainTab == tab) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _mainTab = tab;
+      _showScrollTop = false; // الـ ScrollController مربوط بتبويب المصحف بس
+    });
+  }
+
+  Future<void> _openSurah(Map<String, dynamic> surah, {int? initialPage}) async {
     HapticFeedback.selectionClick();
     final surahNum = surah['number'] as int;
     setState(() => _lastReadSurah = surahNum);
@@ -167,7 +216,8 @@ class _MushafPageState extends State<MushafPage>
     if (!mounted) return;
 
     final ayahs = surah['ayahs'] as List?;
-    final int startMushafPage = initialPage ?? (ayahs != null && ayahs.isNotEmpty ? (ayahs[0]['page'] as int) : 1);
+    final int startMushafPage = initialPage ??
+        (ayahs != null && ayahs.isNotEmpty ? (ayahs[0]['page'] as int) : 1);
 
     Navigator.push(
       context,
@@ -177,7 +227,7 @@ class _MushafPageState extends State<MushafPage>
           allSurahs: _surahs,
           initialSurahIndex: _surahs.indexWhere((s) => s['number'] == surahNum),
           surahName: surah['name'] as String,
-          surahNumber: surah['number'] as int,
+          surahNumber: surahNum,
           ayat: List<String>.from(
             (surah['ayahs'] as List).map((a) => a['text']),
           ),
@@ -199,64 +249,12 @@ class _MushafPageState extends State<MushafPage>
     ).then((_) => _refreshBookmark());
   }
 
-  void _openJuz(QuranJuz juz) {
-    if (_surahs.isEmpty) return;
-    final surah = _surahs.firstWhere(
-      (s) => s['number'] == juz.surahNumber,
-      orElse: () => _surahs.first,
-    );
-    final ayahs = (surah['ayahs'] as List?) ?? [];
-    final matchingAyah = ayahs.firstWhere(
-      (a) => a['numberInSurah'] == juz.startAyah,
-      orElse: () => ayahs.isNotEmpty ? ayahs.first : {'page': 1},
-    );
-    final int pageNumber = (matchingAyah['page'] as int?) ?? 1;
-    _openSurah(surah, initialPage: pageNumber);
-  }
-
   Future<void> _refreshBookmark() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('mushaf_global_bookmark');
-      Map<String, dynamic>? bookmark;
-      if (raw != null) {
-        final parsed = jsonDecode(raw) as Map<String, dynamic>;
-        if (parsed['surahNumber'] is int &&
-            parsed['surahName'] is String &&
-            parsed['pageIndex'] is int) {
-          bookmark = parsed;
-        }
-      }
-      if (mounted) {
-        setState(() => _savedBookmark = bookmark);
-      }
+      final bookmark = _parseBookmark(prefs.getString('mushaf_global_bookmark'));
+      if (mounted) setState(() => _savedBookmark = bookmark);
     } catch (_) {}
-  }
-
-  Widget _glass({
-    required Widget child,
-    EdgeInsets padding = const EdgeInsets.all(14),
-    double radius = 18,
-    Color? borderColor,
-  }) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: _surface.withValues(alpha: 0.8),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: borderColor ?? _border,
-              width: 1,
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
   }
 
   // ── Header hero ───────────────────────────────────────────────────────
@@ -290,7 +288,7 @@ class _MushafPageState extends State<MushafPage>
                 ),
               ),
             ),
-            SizedBox(width: 14),
+            const SizedBox(width: 14),
           ],
           Expanded(
             child: Column(
@@ -306,7 +304,7 @@ class _MushafPageState extends State<MushafPage>
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
                   '١١٤ سورة • ٣٠ جزء • ٦٢٣٦ آية',
                   style: TextStyle(
@@ -324,11 +322,7 @@ class _MushafPageState extends State<MushafPage>
               color: _accent.withValues(alpha: 0.08),
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              Icons.menu_book_rounded,
-              color: _accent,
-              size: 20,
-            ),
+            child: Icon(Icons.menu_book_rounded, color: _accent, size: 20),
           ),
         ],
       ),
@@ -338,59 +332,58 @@ class _MushafPageState extends State<MushafPage>
   // ── Bookmark Card / Continue Reading ──────────────────────────────────
 
   Widget _bookmarkCard() {
-    if (_isLoading || _hasError) return SizedBox.shrink();
-
-    if (_savedBookmark != null) {
-      final surahNum = _savedBookmark!['surahNumber'] as int?;
-      final surahName = _savedBookmark!['surahName'] as String? ?? '';
-      final mushafPage = (_savedBookmark!['mushafPage'] as int?) ?? (_savedBookmark!['pageIndex'] as int? ?? 1);
-      final ayahNum = _savedBookmark!['ayahNumber'] as int? ?? 1;
-
-      return Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16),
-        child: GestureDetector(
-          onTap: () {
-            if (surahNum != null && _surahs.isNotEmpty) {
-              final surah = _surahs.firstWhere(
-                (s) => s['number'] == surahNum,
-                orElse: () => _surahs.first,
-              );
-              _openSurah(surah, initialPage: mushafPage);
-            } 
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: _surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _gold.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.bookmark_rounded, color: _gold, size: 20),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'متابعة القراءة: سورة $surahName • آية $ayahNum',
-                    style: TextStyle(
-                      color: _textPri,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Icon(Icons.arrow_back_ios_rounded, color: _gold, size: 12),
-              ],
-            ),
-          ),
-        ),
-      );
+    if (_isLoading || _hasError || _savedBookmark == null) {
+      return const SizedBox.shrink();
     }
 
-    return SizedBox.shrink();
+    final surahNum = _savedBookmark!['surahNumber'] as int?;
+    final surahName = _savedBookmark!['surahName'] as String? ?? '';
+    final mushafPage = (_savedBookmark!['mushafPage'] as int?) ??
+        (_savedBookmark!['pageIndex'] as int? ?? 1);
+    final ayahNum = _savedBookmark!['ayahNumber'] as int? ?? 1;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: GestureDetector(
+        onTap: () {
+          if (surahNum != null && _surahs.isNotEmpty) {
+            final surah = _surahs.firstWhere(
+                  (s) => s['number'] == surahNum,
+              orElse: () => _surahs.first,
+            );
+            _openSurah(surah, initialPage: mushafPage);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: _surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _gold.withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.bookmark_rounded, color: _gold, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'متابعة القراءة: سورة $surahName • آية $ayahNum',
+                  style: TextStyle(
+                    color: _textPri,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.arrow_back_ios_rounded, color: _gold, size: 12),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
-  // ── Main Tab Switch (السور / الأجزاء) ──────────────────────────────────
+  // ── Main Tab Switch (المصحف / المصحف الصوتي) ──────────────────────────
 
   Widget _tabSwitch() {
     return Container(
@@ -405,20 +398,19 @@ class _MushafPageState extends State<MushafPage>
         children: [
           Expanded(
             child: GestureDetector(
-              onTap: () {
-                if (_mainTab != 0) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _mainTab = 0);
-                }
-              },
+              onTap: () => _onTabChange(0),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: _mainTab == 0 ? _accent.withValues(alpha: 0.14) : Colors.transparent,
+                  color: _mainTab == 0
+                      ? _accent.withValues(alpha: 0.14)
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: _mainTab == 0 ? _accent.withValues(alpha: 0.4) : Colors.transparent,
+                    color: _mainTab == 0
+                        ? _accent.withValues(alpha: 0.4)
+                        : Colors.transparent,
                   ),
                 ),
                 child: Center(
@@ -427,44 +419,49 @@ class _MushafPageState extends State<MushafPage>
                     style: TextStyle(
                       color: _mainTab == 0 ? _accent : _textSec,
                       fontSize: 13,
-                      fontWeight: _mainTab == 0 ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight:
+                      _mainTab == 0 ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          SizedBox(width: 6),
+          const SizedBox(width: 6),
           Expanded(
             child: GestureDetector(
-              onTap: () {
-                if (_mainTab != 1) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _mainTab = 1);
-                }
-              },
+              onTap: () => _onTabChange(1),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: _mainTab == 1 ? _gold.withValues(alpha: 0.16) : Colors.transparent,
+                  color: _mainTab == 1
+                      ? _gold.withValues(alpha: 0.16)
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: _mainTab == 1 ? _gold.withValues(alpha: 0.45) : Colors.transparent,
+                    color: _mainTab == 1
+                        ? _gold.withValues(alpha: 0.45)
+                        : Colors.transparent,
                   ),
                 ),
                 child: Center(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.headphones_rounded, size: 15, color: _mainTab == 1 ? _gold : _textSec),
-                      SizedBox(width: 6),
+                      Icon(
+                        Icons.headphones_rounded,
+                        size: 15,
+                        color: _mainTab == 1 ? _gold : _textSec,
+                      ),
+                      const SizedBox(width: 6),
                       Text(
                         'المصحف الصوتي',
                         style: TextStyle(
                           color: _mainTab == 1 ? _gold : _textSec,
                           fontSize: 13,
-                          fontWeight: _mainTab == 1 ? FontWeight.w700 : FontWeight.w500,
+                          fontWeight:
+                          _mainTab == 1 ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
                     ],
@@ -481,10 +478,6 @@ class _MushafPageState extends State<MushafPage>
   // ── Search bar ────────────────────────────────────────────────────────
 
   Widget _searchBar() {
-    final hint = _mainTab == 0
-        ? 'ابحث باسم السورة أو رقمها...'
-        : 'ابحث برقم الجزء، السورة، أو مطلع الآية...';
-
     return Container(
       decoration: BoxDecoration(
         color: _surface,
@@ -496,14 +489,17 @@ class _MushafPageState extends State<MushafPage>
         onChanged: _onSearch,
         textDirection: TextDirection.rtl,
         style: TextStyle(
-          color: _textPri, fontSize: 14, fontWeight: FontWeight.w400,
+          color: _textPri,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
         ),
         cursorColor: _accent,
         decoration: InputDecoration(
           border: InputBorder.none,
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          hintText: hint,
+          contentPadding:
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          hintText: 'ابحث باسم السورة أو رقمها...',
           hintStyle: TextStyle(color: _textDim, fontSize: 13),
           prefixIcon: Padding(
             padding: const EdgeInsets.only(right: 6),
@@ -516,7 +512,10 @@ class _MushafPageState extends State<MushafPage>
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
             icon: Icon(Icons.close_rounded, color: _textSec, size: 18),
-            onPressed: () { _searchCtrl.clear(); _onSearch(''); },
+            onPressed: () {
+              _searchCtrl.clear();
+              _onSearch('');
+            },
           )
               : null,
         ),
@@ -524,7 +523,7 @@ class _MushafPageState extends State<MushafPage>
     );
   }
 
-  // ── Filter chips (Surahs only) ────────────────────────────────────────
+  // ── Filter chips ──────────────────────────────────────────────────────
 
   Widget _filterRow() {
     return Row(
@@ -543,12 +542,17 @@ class _MushafPageState extends State<MushafPage>
                     onTap: () => _onFilterTap(i),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 6),
                       decoration: BoxDecoration(
-                        color: isSelected ? color.withValues(alpha: 0.12) : _surfaceAlt,
+                        color: isSelected
+                            ? color.withValues(alpha: 0.12)
+                            : _surfaceAlt,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: isSelected ? color.withValues(alpha: 0.5) : _border,
+                          color: isSelected
+                              ? color.withValues(alpha: 0.5)
+                              : _border,
                           width: isSelected ? 1.2 : 0.8,
                         ),
                       ),
@@ -557,7 +561,8 @@ class _MushafPageState extends State<MushafPage>
                         style: TextStyle(
                           color: isSelected ? color : _textSec,
                           fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                          fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w400,
                         ),
                       ),
                     ),
@@ -580,22 +585,25 @@ class _MushafPageState extends State<MushafPage>
 
   // ── Surah card ────────────────────────────────────────────────────────
 
-  Widget _surahCard(Map<String, dynamic> surah, int listIndex) {
-    final num    = surah['number']         as int;
+  Widget _surahCard(Map<String, dynamic> surah) {
+    final num = surah['number'] as int;
     final revType = surah['revelationType'] as String;
-    final isMeccan = revType.toLowerCase() == 'meccan';
-    final isLastRead = _lastReadSurah == num;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: _SurahTile(
-        number:     num,
-        name:       surah['name']        as String,
-        engName:    surah['englishName'] as String,
-        ayahCount:  surah['numberOfAyahs'] as int,
-        isMeccan:   isMeccan,
-        isLastRead: isLastRead,
-        onTap:      () => _openSurah(surah),
+        number: num,
+        name: surah['name'] as String,
+        engName: surah['englishName'] as String,
+        ayahCount: surah['numberOfAyahs'] as int,
+        isMeccan: revType.toLowerCase() == 'meccan',
+        isLastRead: _lastReadSurah == num,
+        onTap: () => _openSurah(surah),
+        surface: _surface,
+        border: _border,
+        gold: _gold,
+        textPri: _textPri,
+        textSec: _textSec,
       ),
     );
   }
@@ -615,31 +623,41 @@ class _MushafPageState extends State<MushafPage>
               shape: BoxShape.circle,
               border: Border.all(color: _border),
             ),
-            child: Icon(
-              Icons.wifi_off_rounded, color: _textSec, size: 32,
+            child: Icon(Icons.wifi_off_rounded, color: _textSec, size: 32),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'تعذّر تحميل المصحف',
+            style: TextStyle(
+              color: _textPri,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          SizedBox(height: 20),
-          Text('تعذّر تحميل المصحف',
-              style: TextStyle(color: _textPri, fontSize: 17,
-                  fontWeight: FontWeight.w600)),
-          SizedBox(height: 8),
-          Text('حدث خطأ أثناء تحميل البيانات المحلية',
-              style: TextStyle(color: _textSec, fontSize: 13)),
-          SizedBox(height: 28),
+          const SizedBox(height: 8),
+          Text(
+            'حدث خطأ أثناء تحميل البيانات المحلية',
+            style: TextStyle(color: _textSec, fontSize: 13),
+          ),
+          const SizedBox(height: 28),
           GestureDetector(
             onTap: _fetchQuran,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
+              padding:
+              const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
               decoration: BoxDecoration(
                 color: _accentDim.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: _accentDim),
               ),
-              child: Text('إعادة المحاولة',
-                  style: TextStyle(
-                    color: _accent, fontWeight: FontWeight.w700, fontSize: 14,
-                  )),
+              child: Text(
+                'إعادة المحاولة',
+                style: TextStyle(
+                  color: _accent,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
             ),
           ),
         ],
@@ -653,13 +671,17 @@ class _MushafPageState extends State<MushafPage>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.search_off_rounded, color: _textDim, size: 48),
-          SizedBox(height: 14),
-          Text('لا نتائج لـ "$_searchQuery"',
-              textDirection: TextDirection.rtl,
-              style: TextStyle(color: _textSec, fontSize: 15)),
-          SizedBox(height: 6),
-          Text('جرّب كلمة أخرى أو رقماً آخر',
-              style: TextStyle(color: _textDim, fontSize: 12)),
+          const SizedBox(height: 14),
+          Text(
+            'لا نتائج لـ "$_searchQuery"',
+            textDirection: TextDirection.rtl,
+            style: TextStyle(color: _textSec, fontSize: 15),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'جرّب كلمة أخرى أو رقماً آخر',
+            style: TextStyle(color: _textDim, fontSize: 12),
+          ),
         ],
       ),
     );
@@ -670,7 +692,12 @@ class _MushafPageState extends State<MushafPage>
       itemCount: 10,
       padding: const EdgeInsets.only(top: 4),
       physics: const NeverScrollableScrollPhysics(),
-      itemBuilder: (_, i) => _ShimmerCard(delay: i * 70),
+      itemBuilder: (_, i) => _ShimmerCard(
+        delay: i * 70,
+        surface: _surface,
+        high: _high,
+        border: _border,
+      ),
     );
   }
 
@@ -681,114 +708,115 @@ class _MushafPageState extends State<MushafPage>
     return ListenableBuilder(
       listenable: ThemeProvider.instance,
       builder: (context, _) => Directionality(
-      textDirection: TextDirection.rtl,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: AppTheme.overlayStyle(
-          isDark: !_l,
-          navigationBarColor: _bg,
-        ),
-        child: Scaffold(
-          backgroundColor: _bg,
-          floatingActionButton: AnimatedScale(
-            scale: _showScrollTop ? 1.0 : 0.0,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutBack,
-            child: FloatingActionButton.small(
-              onPressed: () => _scrollCtrl.animateTo(
-                0,
-                duration: const Duration(milliseconds: 500),
-                curve: Curves.easeOutCubic,
-              ),
-              backgroundColor: _accentDim,
-              elevation: 0,
-              child: Icon(Icons.keyboard_arrow_up_rounded,
-                  color: Colors.white),
-            ),
+        textDirection: TextDirection.rtl,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.overlayStyle(
+            isDark: !_l,
+            navigationBarColor: _bg,
           ),
-          body: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [_bg, _bgGrad],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 1.0],
+          child: Scaffold(
+            backgroundColor: _bg,
+            floatingActionButton: AnimatedScale(
+              scale: (_mainTab == 0 && _showScrollTop) ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutBack,
+              child: FloatingActionButton.small(
+                onPressed: () {
+                  if (!_scrollCtrl.hasClients) return;
+                  _scrollCtrl.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 500),
+                    curve: Curves.easeOutCubic,
+                  );
+                },
+                backgroundColor: _accentDim,
+                elevation: 0,
+                child: const Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  color: Colors.white,
+                ),
               ),
             ),
-            child: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // ── Hero Header ────────────────────────────────────
-                  SizedBox(height: 8),
-                  _headerHero(),
+            body: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [_bg, _bgGrad],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+              ),
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 8),
+                    _headerHero(),
 
-                  SizedBox(height: 10),
+                    // Bookmark card (يتحكم في مسافته الداخلية)
+                    _bookmarkCard(),
 
-                  // ── Bookmark Card ──────────────────────────────────
-                  _bookmarkCard(),
+                    const SizedBox(height: 10),
+                    _tabSwitch(),
+                    const SizedBox(height: 10),
 
-                  SizedBox(height: 10),
+                    // Search & filters (تبويب المصحف فقط)
+                    if (_mainTab == 0 && !_isLoading && !_hasError) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _searchBar(),
+                      ),
+                      const SizedBox(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _filterRow(),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
 
-                  // ── Main Tab Switch (السور / الأجزاء) ───────────────
-                  _tabSwitch(),
-
-                  SizedBox(height: 10),
-
-                  // ── Search & Filters (Only in Mushaf tab) ───────────
-                  if (_mainTab == 0 && !_isLoading && !_hasError) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: _searchBar(),
+                    // List (السور أو المصحف الصوتي)
+                    Expanded(
+                      child: _hasError
+                          ? _errorState()
+                          : _isLoading
+                          ? _loadingState()
+                          : _mainTab == 0
+                          ? (_filteredSurahs.isEmpty
+                          ? _emptyState()
+                          : ListView.builder(
+                        controller: _scrollCtrl,
+                        physics:
+                        const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(
+                            16, 4, 16, 32),
+                        itemCount: _filteredSurahs.length,
+                        itemBuilder: (_, idx) =>
+                            _surahCard(_filteredSurahs[idx]),
+                      ))
+                          : QuranAudioView(
+                        surahs: _surahs,
+                        surfaceColor: _surface,
+                        accentColor: _accent,
+                        goldColor: _gold,
+                        textColor: _textPri,
+                        textMutedColor: _textSec,
+                      ),
                     ),
-                    SizedBox(height: 10),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: _filterRow(),
+
+                    // Persistent audio player bar
+                    QuranAudioPlayerBar(
+                      surfaceColor: _surface,
+                      accentColor: _accent,
+                      goldColor: _gold,
+                      textColor: _textPri,
+                      textMutedColor: _textSec,
                     ),
-                    SizedBox(height: 8),
                   ],
-
-                  // ── List (Mushaf Surahs or Audio View) ───────────────
-                  Expanded(
-                    child: _hasError
-                        ? _errorState()
-                        : _isLoading
-                        ? _loadingState()
-                        : _mainTab == 0
-                        ? (_filteredSurahs.isEmpty
-                            ? _emptyState()
-                            : ListView.builder(
-                                controller: _scrollCtrl,
-                                physics: const BouncingScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                                itemCount: _filteredSurahs.length,
-                                itemBuilder: (_, idx) => _surahCard(_filteredSurahs[idx], idx),
-                              ))
-                        : QuranAudioView(
-                            surahs: _surahs,
-                            surfaceColor: _surface,
-                            accentColor: _accent,
-                            goldColor: _gold,
-                            textColor: _textPri,
-                            textMutedColor: _textSec,
-                          ),
-                  ),
-
-                  // ── Persistent Quran Audio Player Bar ───────────────
-                  QuranAudioPlayerBar(
-                    surfaceColor: _surface,
-                    accentColor: _accent,
-                    goldColor: _gold,
-                    textColor: _textPri,
-                    textMutedColor: _textSec,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -804,6 +832,13 @@ class _SurahTile extends StatelessWidget {
   final bool isLastRead;
   final VoidCallback onTap;
 
+  // ألوان الثيم الحالي (بتتبعت من الصفحة الرئيسية)
+  final Color surface;
+  final Color border;
+  final Color gold;
+  final Color textPri;
+  final Color textSec;
+
   const _SurahTile({
     required this.number,
     required this.name,
@@ -812,14 +847,12 @@ class _SurahTile extends StatelessWidget {
     required this.isMeccan,
     required this.isLastRead,
     required this.onTap,
+    required this.surface,
+    required this.border,
+    required this.gold,
+    required this.textPri,
+    required this.textSec,
   });
-
-  static const Color _surface = Color(0xff0F1520);
-  static const Color _border  = Color(0xff1C2540);
-  static const Color _accent  = Color(0xff5DD3A8);
-  static const Color _gold    = Color(0xffD4A853);
-  static const Color _textPri = Color(0xffEDF1F8);
-  static const Color _textSec = Color(0xff7A8599);
 
   @override
   Widget build(BuildContext context) {
@@ -833,42 +866,42 @@ class _SurahTile extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color: _surface,
+            color: surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isLastRead ? _gold.withValues(alpha: 0.35) : _border,
+              color: isLastRead ? gold.withValues(alpha: 0.35) : border,
               width: isLastRead ? 1.2 : 0.8,
             ),
           ),
           child: Row(
             children: [
-              // رقم السورة بتصميم بسيط
+              // رقم السورة
               Container(
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
                   color: isLastRead
-                      ? _gold.withValues(alpha: 0.12)
-                      : Colors.white.withValues(alpha: 0.04),
+                      ? gold.withValues(alpha: 0.12)
+                      : textPri.withValues(alpha: 0.05),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: isLastRead
-                        ? _gold.withValues(alpha: 0.35)
-                        : Colors.white.withValues(alpha: 0.07),
+                        ? gold.withValues(alpha: 0.35)
+                        : textPri.withValues(alpha: 0.08),
                   ),
                 ),
                 child: Center(
                   child: Text(
                     '$number',
                     style: TextStyle(
-                      color: isLastRead ? _gold : _textPri,
+                      color: isLastRead ? gold : textPri,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
-              SizedBox(width: 14),
+              const SizedBox(width: 14),
 
               // اسم السورة
               Expanded(
@@ -878,27 +911,27 @@ class _SurahTile extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            color: _textPri,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                        Flexible(
+                          child: Text(
+                            name,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: textPri,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                         if (isLastRead) ...[
-                          SizedBox(width: 8),
-                          Icon(Icons.bookmark_rounded, color: _gold, size: 14),
+                          const SizedBox(width: 8),
+                          Icon(Icons.bookmark_rounded, color: gold, size: 14),
                         ],
                       ],
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
                       '$typeLabel • $ayahCount آية',
-                      style: TextStyle(
-                        color: _textSec,
-                        fontSize: 11.5,
-                      ),
+                      style: TextStyle(color: textSec, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -908,14 +941,14 @@ class _SurahTile extends StatelessWidget {
               Text(
                 engName,
                 style: TextStyle(
-                  color: _textSec.withValues(alpha: 0.6),
+                  color: textSec.withValues(alpha: 0.6),
                   fontSize: 11,
                 ),
               ),
-              SizedBox(width: 6),
+              const SizedBox(width: 6),
               Icon(
                 Icons.arrow_back_ios_rounded,
-                color: _textSec.withValues(alpha: 0.35),
+                color: textSec.withValues(alpha: 0.35),
                 size: 11,
               ),
             ],
@@ -930,7 +963,16 @@ class _SurahTile extends StatelessWidget {
 
 class _ShimmerCard extends StatefulWidget {
   final int delay;
-  const _ShimmerCard({required this.delay});
+  final Color surface;
+  final Color high;
+  final Color border;
+
+  const _ShimmerCard({
+    required this.delay,
+    required this.surface,
+    required this.high,
+    required this.border,
+  });
 
   @override
   State<_ShimmerCard> createState() => _ShimmerCardState();
@@ -939,10 +981,7 @@ class _ShimmerCard extends StatefulWidget {
 class _ShimmerCardState extends State<_ShimmerCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-  late final Animation<double>   _anim;
-
-  static const Color _surface = Color(0xff0F1520);
-  static const Color _high    = Color(0xff192035);
+  late final Animation<double> _anim;
 
   @override
   void initState() {
@@ -958,7 +997,10 @@ class _ShimmerCardState extends State<_ShimmerCard>
   }
 
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -970,9 +1012,9 @@ class _ShimmerCardState extends State<_ShimmerCard>
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: _surface,
+            color: widget.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xff1C2540)),
+            border: Border.all(color: widget.border),
           ),
           child: Row(
             children: [
@@ -980,17 +1022,17 @@ class _ShimmerCardState extends State<_ShimmerCard>
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: _high.withValues(alpha: 0.4),
+                  color: widget.high.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              SizedBox(width: 14),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _shimmerBox(width: 110, height: 13, t: t),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     _shimmerBox(width: 75, height: 10, t: t, opacity: 0.6),
                   ],
                 ),
@@ -1015,11 +1057,11 @@ class _ShimmerCardState extends State<_ShimmerCard>
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            _high.withValues(alpha: (0.3 + t * 0.35) * opacity),
-            _high.withValues(alpha: (0.5 + t * 0.2) * opacity),
-            _high.withValues(alpha: (0.3 + t * 0.35) * opacity),
+            widget.high.withValues(alpha: (0.3 + t * 0.35) * opacity),
+            widget.high.withValues(alpha: (0.5 + t * 0.2) * opacity),
+            widget.high.withValues(alpha: (0.3 + t * 0.35) * opacity),
           ],
-          stops: [0.0, 0.5, 1.0],
+          stops: const [0.0, 0.5, 1.0],
         ),
         borderRadius: BorderRadius.circular(6),
       ),

@@ -10,6 +10,9 @@ import 'package:rafiki_app/features/quran/data/models/mushaf_page_model.dart';
 import 'package:rafiki_app/features/quran/data/services/tafsir_service.dart';
 import 'package:rafiki_app/features/quran/presentation/widgets/mushaf_page_widget.dart';
 
+const double _kMinFont = 14.0;
+const double _kMaxFont = 36.0;
+
 // ══════════════════════════════════════════════════════════════════════════════
 //  MUSHAF THEME PROFILE
 // ══════════════════════════════════════════════════════════════════════════════
@@ -102,10 +105,12 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
   double _pinchBaseFontSize = 20.0;
   Timer? _zoomHudTimer;
   bool _showZoomHud = false;
+  bool _isPinching = false;
+  Map<int, int> _surahStartPage = {};
 
   void _zoomIn() async {
     HapticFeedback.selectionClick();
-    final newSize = (_fontSize + 2.0).clamp(14.0, 36.0);
+    final newSize = (_fontSize + 2.0).clamp(_kMinFont, _kMaxFont);
     setState(() => _fontSize = newSize);
     _triggerZoomHud();
     final prefs = await SharedPreferences.getInstance();
@@ -114,7 +119,7 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
 
   void _zoomOut() async {
     HapticFeedback.selectionClick();
-    final newSize = (_fontSize - 2.0).clamp(14.0, 36.0);
+    final newSize = (_fontSize - 2.0).clamp(_kMinFont, _kMaxFont);
     setState(() => _fontSize = newSize);
     _triggerZoomHud();
     final prefs = await SharedPreferences.getInstance();
@@ -181,7 +186,7 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
     } else if (widget.surahNumber > 1) {
       // Find the page where this surah starts
       final match = pages.firstWhere(
-        (p) => p.ayahs.any((a) => a.surahNumber == widget.surahNumber && a.isFirstInSurah),
+            (p) => p.ayahs.any((a) => a.surahNumber == widget.surahNumber && a.isFirstInSurah),
         orElse: () => pages.first,
       );
       targetPage = match.pageNumber;
@@ -192,19 +197,28 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
 
     final targetIndex = (targetPage - 1).clamp(0, pages.length - 1);
 
+    final startPages = <int, int>{};
+    for (final p in pages) {
+      for (final a in p.ayahs) {
+        if (a.isFirstInSurah) {
+          startPages.putIfAbsent(a.surahNumber, () => p.pageNumber);
+        }
+      }
+    }
+
+    // The PageView is not built yet (loading state), so it is safe to
+    // replace the controller with one that starts on the right page.
+    _pageCtrl.dispose();
+    _pageCtrl = PageController(initialPage: targetIndex);
+
     setState(() {
+      _surahStartPage = startPages;
       _pages = pages;
       _isLoading = false;
       _themeIndex = savedTheme.clamp(0, _kMushafThemes.length - 1);
-      _fontSize = savedFontSize.clamp(14.0, 32.0);
+      _fontSize = savedFontSize.clamp(_kMinFont, _kMaxFont);
       _bookmarkedPage = savedBmPage;
       _currentPageIndex = targetIndex;
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_pageCtrl.hasClients) {
-        _pageCtrl.jumpToPage(targetIndex);
-      }
     });
   }
 
@@ -332,7 +346,7 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                                   ),
                                 ),
                                 Text(
-                                  'الآية رقم ${toArabicDigits(ayah.numberInSurah)} • ${ayah.juz == 0 ? "" : "الجزء " + toArabicDigits(ayah.juz)}',
+                                  'الآية رقم ${toArabicDigits(ayah.numberInSurah)}${ayah.juz == 0 ? "" : " • الجزء ${toArabicDigits(ayah.juz)}"}',
                                   style: TextStyle(
                                     color: _theme.accent,
                                     fontSize: 12,
@@ -506,25 +520,26 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF4ECCA3).withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: const Color(0xFF4ECCA3).withValues(alpha: 0.3)),
+                                      if (kTafsirEditions.any((e) => e.id == currentEdition && e.isOffline))
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF4ECCA3).withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: const Color(0xFF4ECCA3).withValues(alpha: 0.3)),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(Icons.offline_pin_rounded, color: Color(0xFF4ECCA3), size: 12),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'تفسير مدمج (بدون إنترنت)',
+                                                style: TextStyle(color: Color(0xFF4ECCA3), fontSize: 10.5, fontWeight: FontWeight.bold),
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.offline_pin_rounded, color: Color(0xFF4ECCA3), size: 12),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'تفسير مدمج (بدون إنترنت)',
-                                              style: TextStyle(color: Color(0xFF4ECCA3), fontSize: 10.5, fontWeight: FontWeight.bold),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 10),
@@ -667,8 +682,10 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                   const SizedBox(height: 10),
 
                   // Quick Jump Buttons
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  Wrap(
+                    alignment: WrapAlignment.spaceEvenly,
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       _quickJumpChip('بداية المصحف (١)', 1, setSheetState, (p) => selectedPage = p),
                       _quickJumpChip('الجزء ١٥ (٢٨٢)', 282, setSheetState, (p) => selectedPage = p),
@@ -778,7 +795,9 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                           final sNum = surah != null ? (surah['number'] as int) : (i + 1);
                           final sName = surah != null ? (surah['name'] as String) : 'سورة $sNum';
                           final ayahs = surah != null ? (surah['ayahs'] as List?) : null;
-                          final startPage = (ayahs != null && ayahs.isNotEmpty) ? (ayahs.first['page'] as int) : 1;
+                          final startPage = (ayahs != null && ayahs.isNotEmpty && ayahs.first['page'] is int)
+                              ? (ayahs.first['page'] as int)
+                              : (_surahStartPage[sNum] ?? 1);
 
                           return ListTile(
                             leading: Container(
@@ -845,7 +864,7 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                               Navigator.pop(ctx);
                               // Match juz page
                               final matchPage = _pages.firstWhere(
-                                (p) => p.juzNumber == juz.number,
+                                    (p) => p.juzNumber == juz.number,
                                 orElse: () => _pages.first,
                               );
                               _jumpToPage(matchPage.pageNumber);
@@ -870,93 +889,99 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: _theme.isDark ? const Color(0xFF161B22) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(top: BorderSide(color: _theme.accent.withValues(alpha: 0.5), width: 1.2)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'لون وهيئة المصحف',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _theme.text, fontSize: 15, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: List.generate(_kMushafThemes.length, (i) {
-                  final t = _kMushafThemes[i];
-                  final isSel = i == _themeIndex;
-                  return GestureDetector(
-                    onTap: () async {
-                      HapticFeedback.selectionClick();
-                      setState(() => _themeIndex = i);
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setInt('mushaf_theme_index', i);
-                      if (context.mounted) Navigator.pop(ctx);
-                    },
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: t.bg,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isSel ? t.accent : t.primary.withValues(alpha: 0.3),
-                              width: isSel ? 2.5 : 1,
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          return Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: _theme.isDark ? const Color(0xFF161B22) : Colors.white,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: _theme.accent.withValues(alpha: 0.5), width: 1.2)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'لون وهيئة المصحف',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _theme.text, fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: List.generate(_kMushafThemes.length, (i) {
+                    final t = _kMushafThemes[i];
+                    final isSel = i == _themeIndex;
+                    return GestureDetector(
+                      onTap: () async {
+                        HapticFeedback.selectionClick();
+                        setState(() => _themeIndex = i);
+                        setSheet(() {});
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setInt('mushaf_theme_index', i);
+                        if (context.mounted) Navigator.pop(ctx);
+                      },
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: t.bg,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isSel ? t.accent : t.primary.withValues(alpha: 0.3),
+                                width: isSel ? 2.5 : 1,
+                              ),
+                              boxShadow: isSel
+                                  ? [BoxShadow(color: t.accent.withValues(alpha: 0.4), blurRadius: 10, spreadRadius: 1)]
+                                  : [],
                             ),
-                            boxShadow: isSel
-                                ? [BoxShadow(color: t.accent.withValues(alpha: 0.4), blurRadius: 10, spreadRadius: 1)]
-                                : [],
+                            child: isSel ? Icon(Icons.check_rounded, color: t.primary, size: 20) : null,
                           ),
-                          child: isSel ? Icon(Icons.check_rounded, color: t.primary, size: 20) : null,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          t.name,
-                          style: TextStyle(
-                            color: isSel ? _theme.accent : _theme.text.withValues(alpha: 0.7),
-                            fontSize: 11,
-                            fontWeight: isSel ? FontWeight.w800 : FontWeight.w500,
+                          const SizedBox(height: 8),
+                          Text(
+                            t.name,
+                            style: TextStyle(
+                              color: isSel ? _theme.accent : _theme.text.withValues(alpha: 0.7),
+                              fontSize: 11,
+                              fontWeight: isSel ? FontWeight.w800 : FontWeight.w500,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 20),
+                        ],
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 20),
 
-              // Font Size Slider
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('حجم الخط', style: TextStyle(color: _theme.text, fontSize: 13, fontWeight: FontWeight.w700)),
-                  Text(toArabicDigits(_fontSize.round()), style: TextStyle(color: _theme.accent, fontSize: 13, fontWeight: FontWeight.w700)),
-                ],
-              ),
-              Slider(
-                value: _fontSize,
-                min: 15.0,
-                max: 30.0,
-                activeColor: _theme.primary,
-                inactiveColor: _theme.primary.withValues(alpha: 0.2),
-                onChanged: (val) async {
-                  setState(() => _fontSize = val);
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setDouble('mushaf_font_size', val);
-                },
-              ),
-            ],
-          ),
-        );
+                // Font Size Slider
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('حجم الخط', style: TextStyle(color: _theme.text, fontSize: 13, fontWeight: FontWeight.w700)),
+                    Text(toArabicDigits(_fontSize.round()), style: TextStyle(color: _theme.accent, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+                Slider(
+                  value: _fontSize.clamp(_kMinFont, _kMaxFont),
+                  min: _kMinFont,
+                  max: _kMaxFont,
+                  activeColor: _theme.primary,
+                  inactiveColor: _theme.primary.withValues(alpha: 0.2),
+                  onChanged: (val) {
+                    setState(() => _fontSize = val);
+                    setSheet(() {});
+                  },
+                  onChangeEnd: (val) async {
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setDouble('mushaf_font_size', val);
+                  },
+                ),
+              ],
+            ),
+          );
+        });
       },
     );
   }
@@ -1003,42 +1028,42 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
           backgroundColor: _theme.bg,
           appBar: _showControls
               ? AppBar(
-                  backgroundColor: _theme.bg,
-                  elevation: 0,
-                  systemOverlayStyle: overlayStyle,
-                  iconTheme: IconThemeData(color: _theme.primary),
-                  title: Text(
-                    _currentPage != null ? 'سُورَةُ ${_currentPage!.primarySurahName}' : 'المصحف الشريف',
-                    style: TextStyle(color: _theme.isDark ? _theme.text : _theme.primary, fontSize: 16, fontWeight: FontWeight.w800),
-                  ),
-                  centerTitle: true,
-                  actions: [
-                    IconButton(
-                      icon: Icon(Icons.zoom_out_rounded, color: _theme.primary, size: 21),
-                      tooltip: 'تصغير الخط',
-                      onPressed: _zoomOut,
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.zoom_in_rounded, color: _theme.primary, size: 21),
-                      tooltip: 'تكبير الخط',
-                      onPressed: _zoomIn,
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                        color: isBookmarked ? _theme.accent : _theme.primary,
-                        size: 20,
-                      ),
-                      tooltip: isBookmarked ? 'إزالة الفاصل' : 'حفظ موضع القراءة',
-                      onPressed: _toggleBookmark,
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.palette_outlined, color: _theme.primary, size: 20),
-                      tooltip: 'تغيير هيئة وثيم المصحف',
-                      onPressed: _showThemeSelector,
-                    ),
-                  ],
-                )
+            backgroundColor: _theme.bg,
+            elevation: 0,
+            systemOverlayStyle: overlayStyle,
+            iconTheme: IconThemeData(color: _theme.primary),
+            title: Text(
+              _currentPage != null ? 'سُورَةُ ${_currentPage!.primarySurahName}' : 'المصحف الشريف',
+              style: TextStyle(color: _theme.isDark ? _theme.text : _theme.primary, fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            centerTitle: true,
+            actions: [
+              IconButton(
+                icon: Icon(Icons.zoom_out_rounded, color: _theme.primary, size: 21),
+                tooltip: 'تصغير الخط',
+                onPressed: _zoomOut,
+              ),
+              IconButton(
+                icon: Icon(Icons.zoom_in_rounded, color: _theme.primary, size: 21),
+                tooltip: 'تكبير الخط',
+                onPressed: _zoomIn,
+              ),
+              IconButton(
+                icon: Icon(
+                  isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  color: isBookmarked ? _theme.accent : _theme.primary,
+                  size: 20,
+                ),
+                tooltip: isBookmarked ? 'إزالة الفاصل' : 'حفظ موضع القراءة',
+                onPressed: _toggleBookmark,
+              ),
+              IconButton(
+                icon: Icon(Icons.palette_outlined, color: _theme.primary, size: 20),
+                tooltip: 'تغيير هيئة وثيم المصحف',
+                onPressed: _showThemeSelector,
+              ),
+            ],
+          )
               : null,
           body: Stack(
             children: [
@@ -1047,16 +1072,19 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
                 onScaleStart: (details) {
                   if (details.pointerCount >= 2) {
                     _pinchBaseFontSize = _fontSize;
+                    _isPinching = true;
                   }
                 },
                 onScaleUpdate: (details) {
                   if (details.pointerCount >= 2) {
-                    final newSize = (_pinchBaseFontSize * details.scale).clamp(14.0, 36.0);
+                    final newSize = (_pinchBaseFontSize * details.scale).clamp(_kMinFont, _kMaxFont);
                     setState(() => _fontSize = newSize);
                     _triggerZoomHud();
                   }
                 },
                 onScaleEnd: (details) async {
+                  if (!_isPinching) return;
+                  _isPinching = false;
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setDouble('mushaf_font_size', _fontSize);
                 },
@@ -1098,7 +1126,7 @@ class _SurahDetailPageState extends State<SurahDetailPage> {
 
   Widget _buildFloatingZoomBar() {
     return Positioned(
-      bottom: 24,
+      bottom: 56,
       left: 0,
       right: 0,
       child: Center(

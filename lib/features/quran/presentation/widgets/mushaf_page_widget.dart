@@ -95,13 +95,27 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
                 Expanded(
                   child: Stack(
                     children: [
+                      // FIX: right padding 36 so the Hizb medallion (32px)
+                      // does not cover the first letters of the lines.
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
-                        child: Center(
-                          child: SingleChildScrollView(
-                            physics: const BouncingScrollPhysics(),
-                            child: _buildAyatContent(context),
-                          ),
+                        padding: const EdgeInsets.fromLTRB(18, 6, 36, 6),
+                        // FIX: LayoutBuilder + minHeight so short pages are
+                        // really centered (Center alone has no effect inside
+                        // a SingleChildScrollView).
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            return SingleChildScrollView(
+                              physics: const BouncingScrollPhysics(),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: constraints.maxHeight,
+                                ),
+                                child: Center(
+                                  child: _buildAyatContent(context),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
 
@@ -144,15 +158,22 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
           ),
 
           // Left Cartouche: Surah Name
-          _buildCartouche(
-            text: page.primarySurahName.isNotEmpty ? 'سُورَةُ ${page.primarySurahName}' : '',
-            width: 120,
+          // FIX: Flexible to avoid overflow on narrow screens.
+          Flexible(
+            child: _buildCartouche(
+              text: page.primarySurahName.isNotEmpty
+                  ? 'سُورَةُ ${page.primarySurahName}'
+                  : '',
+              width: 120,
+            ),
           ),
 
           // Right Cartouche: Juz Name
-          _buildCartouche(
-            text: page.juzName,
-            width: 130,
+          Flexible(
+            child: _buildCartouche(
+              text: page.juzName,
+              width: 130,
+            ),
           ),
 
           // Index / Menu button
@@ -174,7 +195,9 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
       constraints: BoxConstraints(maxWidth: width),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: isDark ? primaryColor.withValues(alpha: 0.15) : primaryColor.withValues(alpha: 0.08),
+        color: isDark
+            ? primaryColor.withValues(alpha: 0.15)
+            : primaryColor.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: accentColor.withValues(alpha: 0.5), width: 0.9),
       ),
@@ -196,6 +219,11 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
 
   // ── 2. Middle Body ─────────────────────────────────────────────────────────
   Widget _buildAyatContent(BuildContext context) {
+    // FIX (main bug): dispose old recognizers ONCE per build here,
+    // not inside _buildAyatParagraph (which runs once per surah group and
+    // was disposing the recognizers of the previous paragraph).
+    _clearRecognizers();
+
     final List<Widget> widgets = [];
     final List<MushafAyah> currentGroup = [];
 
@@ -205,7 +233,7 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
       if (ayah.isFirstInSurah) {
         // If there were pending ayahs before this new Surah, render them
         if (currentGroup.isNotEmpty) {
-          widgets.add(_buildAyatParagraph(currentGroup));
+          widgets.add(_buildAyatParagraph(List.of(currentGroup)));
           currentGroup.clear();
         }
 
@@ -222,7 +250,7 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
     }
 
     if (currentGroup.isNotEmpty) {
-      widgets.add(_buildAyatParagraph(currentGroup));
+      widgets.add(_buildAyatParagraph(List.of(currentGroup)));
     }
 
     return Column(
@@ -234,7 +262,8 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
 
   /// Authentic Islamic Surah Header Banner (ترويسة السورة)
   Widget _buildSurahHeaderBanner(MushafAyah ayah) {
-    final type = ayah.surahRevelationType.toLowerCase() == 'meccan' ? 'مَكِّيَّة' : 'مَدَنِيَّة';
+    final type =
+    ayah.surahRevelationType.toLowerCase() == 'meccan' ? 'مَكِّيَّة' : 'مَدَنِيَّة';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
@@ -255,47 +284,54 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Inner dashed border
+          // Inner border
           Positioned.fill(
             child: Container(
               margin: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: accentColor.withValues(alpha: 0.4), width: 0.6),
+                border: Border.all(
+                  color: accentColor.withValues(alpha: 0.4),
+                  width: 0.6,
+                ),
               ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'آيَاتُهَا ${toArabicDigits(ayah.surahTotalAyahs)}',
-                  style: TextStyle(
-                    color: isDark ? accentColor : primaryColor,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+            // FIX: fixed RTL order regardless of app locale.
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    type,
+                    style: TextStyle(
+                      color: isDark ? accentColor : primaryColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                Text(
-                  'سُورَةُ ${ayah.surahName}',
-                  style: TextStyle(
-                    color: isDark ? textColor : primaryColor,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
+                  Text(
+                    'سُورَةُ ${ayah.surahName}',
+                    style: TextStyle(
+                      color: isDark ? textColor : primaryColor,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                    ),
                   ),
-                ),
-                Text(
-                  type,
-                  style: TextStyle(
-                    color: isDark ? accentColor : primaryColor,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                  Text(
+                    'آيَاتُهَا ${toArabicDigits(ayah.surahTotalAyahs)}',
+                    style: TextStyle(
+                      color: isDark ? accentColor : primaryColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -322,9 +358,9 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
     );
   }
 
-  /// Paragraph of continuous verses with authentic circular floral Ayah End Medallions
+  /// Paragraph of continuous verses with Ayah End markers.
+  /// NOTE: do NOT clear recognizers here (see _buildAyatContent).
   Widget _buildAyatParagraph(List<MushafAyah> ayahs) {
-    _clearRecognizers();
     final List<InlineSpan> spans = [];
 
     for (final ayah in ayahs) {
@@ -358,7 +394,7 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
         ),
       );
 
-      // Authentic Quranic Ayah End: ﴿٧٧﴾ (Fast pure-text rendering)
+      // Ayah End: ﴿٧٧﴾
       final badgeRec = TapGestureRecognizer()..onTap = () => onAyahTap(ayah);
       _recognizers.add(badgeRec);
       spans.add(
@@ -453,7 +489,10 @@ class _MushafPageWidgetState extends State<MushafPageWidget> {
                   ? primaryColor.withValues(alpha: 0.2)
                   : primaryColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: accentColor.withValues(alpha: 0.6), width: 0.8),
+              border: Border.all(
+                color: accentColor.withValues(alpha: 0.6),
+                width: 0.8,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
