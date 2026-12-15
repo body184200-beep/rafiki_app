@@ -26,7 +26,7 @@ class RafikiUpgraderMessages extends UpgraderMessages {
   }
 }
 
-/// خدمة فحص تحديثات تطبيق رفيقي عبر متجر Google Play.
+/// خدمة فحص تحديثات تطبيق رفيقي عبر متجر التطبيقات على الجهاز.
 class AppUpgraderService {
   AppUpgraderService._();
 

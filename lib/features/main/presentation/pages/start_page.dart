@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import 'package:rafiki_app/core/l10n/app_localizations.dart';
-import 'package:rafiki_app/core/theme/app_colors.dart';
 import 'package:rafiki_app/core/theme/app_theme.dart';
 import 'package:rafiki_app/core/theme/theme_provider.dart';
 import 'package:rafiki_app/features/deeds/presentation/pages/deeds_page.dart';
@@ -25,7 +24,6 @@ import '../widgets/home_bottom_nav.dart';
 import '../widgets/home_dashboard_view.dart';
 import '../widgets/home_prayer_alert.dart';
 import '../widgets/home_prayer_strip.dart';
-import '../widgets/home_top_bar.dart';
 
 @pragma('vm:entry-point')
 void startCallback() {
@@ -161,7 +159,7 @@ class _StartState extends State<Start>
           ],
         ),
         content: const Text(
-          'ليتمكن رفيقي من تذكيرك بمواقيت الصلاة، وإطلاق الأذان في موعده، ومتابعة العداد المباشر بدقة، يلزم السماح بإرسال الإشعارات.',
+          'اسمح لرفيقي بإرسال الإشعارات لتذكيرك بمواقيت الصلاة وتنبيهك عند الأذان.',
           style: TextStyle(
             color: Color(0xFF8A96AA),
             fontSize: 14,

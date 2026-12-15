@@ -332,8 +332,6 @@ class NotificationEngine {
     }
   }
 
-  static const String _kMiuiGuideShownKey = 'miui_battery_guide_shown_v1';
-
   /// Exact alarms are not required — the app uses standard notifications +
   /// live Foreground Service countdown to fire on time.
   Future<bool> checkAndRequestExactAlarmPermission({
@@ -390,12 +388,15 @@ class NotificationEngine {
         await schedulePrayerNotifications();
         await onEnsureForegroundService?.call();
         debugPrint('🔔 [NotifEngine] ✅ All schedules synced & prayer notifications scheduled successfully.');
+
+        if (!kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            context != null &&
+            context.mounted) {
+          await _showAndroidBatteryGuideIfNeeded(context);
+        }
       } else {
         debugPrint('🔔 [NotifEngine] ⚠️ Notification permissions not fully granted.');
-      }
-
-      if (context != null && context.mounted) {
-        await _showBatteryOptimizationGuideIfNeeded(context);
       }
 
       return isFinalAllowed;
@@ -406,10 +407,12 @@ class NotificationEngine {
     }
   }
 
-  Future<void> _showBatteryOptimizationGuideIfNeeded(BuildContext context) async {
+  Future<void> _showAndroidBatteryGuideIfNeeded(BuildContext context) async {
+    // Preserve dismissals from earlier Android versions.
+    const shownKey = 'miui_battery_guide_shown_v1';
     try {
       final prefs = await SharedPreferences.getInstance();
-      final shown = prefs.getBool(_kMiuiGuideShownKey) ?? false;
+      final shown = prefs.getBool(shownKey) ?? false;
       if (shown || !context.mounted) return;
 
       await showDialog(
@@ -429,10 +432,8 @@ class NotificationEngine {
             ],
           ),
           content: const Text(
-            'بعض الأجهزة (مثل Xiaomi / MIUI و Huawei و Samsung) تقوم بإيقاف التطبيقات في الخلفية لتوفير البطارية.\n\n'
-                'لضمان وصول إشعارات الأذان والعداد المباشر في موعدها:\n'
-                '1. تفعيل «التشغيل التلقائي» (Autostart).\n'
-                '2. ضبط توفير البطارية على «لا توجد قيود» (No restrictions).',
+            'قد تؤخّر إعدادات توفير البطارية تنبيهات الأذان. إذا تأخرت التنبيهات، '
+            'اسمح لرفيقي بالعمل في الخلفية وفعّل التشغيل التلقائي إن كان متاحًا.',
             style: TextStyle(fontSize: 14, height: 1.5),
           ),
           actions: [
@@ -446,9 +447,9 @@ class NotificationEngine {
         ),
       );
 
-      await prefs.setBool(_kMiuiGuideShownKey, true);
+      await prefs.setBool(shownKey, true);
     } catch (e) {
-      debugPrint('[NotifEngine] Could not show MIUI guide dialog: $e');
+      debugPrint('[NotifEngine] Could not show battery guide: $e');
     }
   }
 
